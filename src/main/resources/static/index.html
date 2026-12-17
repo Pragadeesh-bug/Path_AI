@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Path Accessibility AI — College Campus Navigation</title>
+    <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+    <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+<header class="topbar">
+    <div class="brand">
+        <div class="brand-logo" aria-hidden="true">♿</div>
+        <div>
+            <h1>Path Accessibility AI</h1>
+            <p class="subtitle">Assistive Pedestrian Route Detection &amp; Recommendation · <span id="campusTitle">College Campus Pilot</span></p>
+        </div>
+    </div>
+
+    <nav class="tabs" aria-label="Main Sections">
+        <button class="tab-btn active" data-tab="route-tab">Route Planner</button>
+        <button class="tab-btn" data-tab="vision-tab">Vision Scanner</button>
+        <button class="tab-btn" data-tab="reports-tab">Reports &amp; Campus Map</button>
+        <button class="tab-btn" data-tab="eval-tab">Evaluation</button>
+    </nav>
+</header>
+
+<main class="container">
+    <!-- TAB 1: ROUTE PLANNER -->
+    <section id="route-tab" class="tab-panel active">
+        <div class="split-layout">
+            <aside class="panel sidebar-panel">
+                <h2>Accessibility Route Planner</h2>
+                <div class="form-grid">
+                    <label>Start Location
+                        <select id="startNodeSelect"></select>
+                    </label>
+                    <label>Destination
+                        <select id="endNodeSelect"></select>
+                    </label>
+                    <label><span id="lblProfile">Mobility Profile</span>
+                        <select id="profileSelect">
+                            <option value="WHEELCHAIR">Wheelchair User (Step-Free + Smooth)</option>
+                            <option value="STEP_FREE">Step-Free Access (Avoid Stairs)</option>
+                            <option value="VISUAL_IMPAIRMENT">Visual Impairment (Avoid Obstacles/Unknown)</option>
+                            <option value="ELDERLY_CAREFUL">Older Adult / Careful Pace</option>
+                            <option value="GENERAL_PEDESTRIAN">General Pedestrian</option>
+                        </select>
+                    </label>
+                    <small class="voice-note">Voice guidance is in English.</small>
+                </div>
+
+                <div class="checkbox-group">
+                    <label><input type="checkbox" id="avoidStairsCheck" checked> Avoid Stairs</label>
+                    <label><input type="checkbox" id="preferRampsCheck" checked> Prefer Ramps</label>
+                    <label><input type="checkbox" id="avoidUnevenCheck" checked> Avoid Uneven / Potholes</label>
+                    <label><input type="checkbox" id="avoidUnknownCheck" checked> Penalize Unverified (UNKNOWN)</label>
+                </div>
+
+                <div class="btn-row" style="display:flex;gap:0.5rem;">
+                    <button id="findRouteBtn" class="btn btn-primary" style="flex:1;">Find Accessible Route</button>
+                    <button id="clearRouteBtn" type="button" class="btn btn-outline">Clear</button>
+                </div>
+
+                <div id="routeResults" class="route-results hidden">
+                    <div class="comparison-card">
+                        <div class="metric-row">
+                            <div class="metric">
+                                <span class="metric-label">Accessible Route</span>
+                                <strong id="accDistance">-</strong>
+                                <small id="accMeta">-</small>
+                            </div>
+                            <div class="metric">
+                                <span class="metric-label">Shortest Baseline</span>
+                                <strong id="baseDistance">-</strong>
+                                <small id="baseMeta">-</small>
+                            </div>
+                        </div>
+                        <p id="comparisonSummary" class="summary-text"></p>
+                    </div>
+
+                    <div class="voice-controls" style="flex-wrap:wrap;">
+                        <button id="speakRouteBtn" class="btn btn-sm btn-outline">🔊 Speak Directions</button>
+                        <button id="stopVoiceBtn" class="btn btn-sm btn-outline">⏹ Stop Voice</button>
+                        <button id="startLiveGpsBtn" class="btn btn-sm btn-primary">📍 Live GPS Follow</button>
+                        <button id="stopNavBtn" class="btn btn-sm btn-danger hidden">⏹ Stop GPS</button>
+                    </div>
+
+                    <div id="overallWarningsBox" class="alert alert-warn hidden"></div>
+
+                    <h3>Turn-by-Turn Segments</h3>
+                    <ol id="routeStepsList" class="steps-list"></ol>
+
+                    <div class="feedback-box">
+                        <h4>Rate This Route (Phase 9 Evaluation)</h4>
+                        <div class="feedback-row">
+                            <select id="routeRatingSelect">
+                                <option value="5">5 ★ Very Suitable</option>
+                                <option value="4">4 ★ Suitable</option>
+                                <option value="3">3 ★ Acceptable</option>
+                                <option value="2">2 ★ Difficult</option>
+                                <option value="1">1 ★ Unsuitable</option>
+                            </select>
+                            <input type="text" id="routeFeedbackComment" placeholder="Optional feedback note...">
+                            <button id="submitRouteFeedbackBtn" class="btn btn-sm btn-primary">Save</button>
+                        </div>
+                    </div>
+
+                    <p id="routeDisclaimer" class="disclaimer-box"></p>
+                </div>
+            </aside>
+
+            <div class="panel map-panel" style="position:relative;">
+                <div id="liveNavHud" class="live-nav-hud hidden">
+                    <div class="nav-hud-turn" id="navHudIcon">⬆</div>
+                    <div class="nav-hud-body">
+                        <strong id="navHudText">Waiting for GPS...</strong>
+                        <small id="navHudMeta"></small>
+                    </div>
+                    <button id="recenterGpsBtn" type="button" class="btn btn-sm btn-outline" style="background:#fff;color:#0f172a;">🎯 Follow</button>
+                </div>
+                <div id="map"></div>
+                <div class="map-legend">
+                    <span><i class="dot dot-green"></i> Verified Smooth/Ramp</span>
+                    <span><i class="dot dot-amber"></i> Partial / UNKNOWN</span>
+                    <span><i class="dot dot-red"></i> Stairs / Pothole / Blocked</span>
+                    <span><i class="line-blue"></i> Recommended Route</span>
+                    <span><i class="line-gray"></i> Shortest Baseline</span>
+                </div>
+                <p id="connectivityStatus" class="connectivity-status" role="status">Checking offline support…</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- TAB 2: COMPUTER VISION SCANNER -->
+    <section id="vision-tab" class="tab-panel">
+        <div class="two-col">
+            <div class="panel">
+                <h2>Pathway Image Vision Analyzer</h2>
+                <p class="muted">Engine: <strong id="visionEngineBadge">Checking...</strong></p>
+                <form id="visionForm" class="stack-form">
+                    <label>Capture or Upload Pathway Image (JPG / PNG)
+                        <input type="file" id="visionImageInput" accept="image/*" capture="environment" required>
+                    </label>
+                    <label>Link to Campus Path Segment (optional)
+                        <select id="visionSegmentSelect">
+                            <option value="">-- Standalone Observation (No Segment) --</option>
+                        </select>
+                    </label>
+                    <div class="inline-coords">
+                        <label>Latitude <input type="number" step="any" id="visionLat" placeholder="Optional GPS lat"></label>
+                        <label>Longitude <input type="number" step="any" id="visionLng" placeholder="Optional GPS lng"></label>
+                        <button type="button" id="useGpsBtn" class="btn btn-sm btn-outline">Use GPS</button>
+                    </div>
+                    <label class="inline-check">
+                        <input type="checkbox" id="applyToSegmentCheck" checked>
+                        Update segment attributes if confidence meets threshold
+                    </label>
+                    <button type="submit" class="btn btn-primary">Analyze Pathway Image</button>
+                </form>
+
+                <div id="visionResultBox" class="vision-result hidden">
+                    <div class="vision-header">
+                        <span id="visionPrimaryBadge" class="badge"></span>
+                        <span id="visionConfidenceText"></span>
+                        <span id="visionTimeText" class="muted"></span>
+                    </div>
+                    <img id="visionPreviewImg" class="preview-img" alt="Uploaded pathway preview">
+                    <p id="visionSummaryText"></p>
+                    <div id="visionLowConfNotice" class="alert alert-warn hidden"></div>
+                    <h4>Candidate Detections</h4>
+                    <ul id="visionDetectionsList" class="detections-list"></ul>
+                    <p id="visionUncertaintyNotice" class="disclaimer-box"></p>
+                </div>
+            </div>
+
+            <div class="panel">
+                <h2>Recent Vision Observations</h2>
+                <div id="recentObservationsList" class="cards-list"></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- TAB 3: REPORTS & CAMPUS EDITOR -->
+    <section id="reports-tab" class="tab-panel">
+        <div class="two-col">
+            <div class="panel">
+                <h2>Report Pathway Barrier or Condition</h2>
+                <form id="reportForm" class="stack-form">
+                    <label>Pathway Segment
+                        <select id="reportSegmentSelect" required></select>
+                    </label>
+                    <label>Detected / Observed Feature
+                        <select id="reportFeatureSelect" required>
+                            <option value="STAIRS">Stairs</option>
+                            <option value="RAMP">Ramp Available</option>
+                            <option value="POTHOLE">Pothole / Damaged Surface</option>
+                            <option value="OBSTACLE">Obstacle on Walkway</option>
+                            <option value="BLOCKED_PATH">Blocked Passage</option>
+                            <option value="UNEVEN_SURFACE">Uneven Surface</option>
+                            <option value="CROSSING">Unsafe / Unmarked Crossing</option>
+                            <option value="CLEAR_WALKWAY">Clear Accessible Walkway</option>
+                        </select>
+                    </label>
+                    <label>Severity
+                        <select id="reportSeveritySelect">
+                            <option value="HIGH">High (Blocks Mobility)</option>
+                            <option value="MEDIUM" selected>Medium (Caution Needed)</option>
+                            <option value="LOW">Low (Minor Issue)</option>
+                        </select>
+                    </label>
+                    <label>Your Name (optional)
+                        <input type="text" id="reporterNameInput" placeholder="e.g., Final Year Student">
+                    </label>
+                    <label>Description
+                        <textarea id="reportDescInput" rows="3" required placeholder="Describe the barrier, ramp, or surface condition..."></textarea>
+                    </label>
+                    <button type="submit" class="btn btn-primary">Submit Pathway Report</button>
+                </form>
+
+                <hr class="divider">
+                <h2>Community &amp; Reviewer Reports</h2>
+                <div id="reportsList" class="cards-list"></div>
+            </div>
+
+            <div class="panel">
+                <h2>Customize For Your College Campus</h2>
+                <p class="muted">Click anywhere on the map to auto-fill coordinates for a new building or junction.</p>
+
+                <div class="subcard">
+                    <h3>Import Real College Map from OpenStreetMap</h3>
+                    <form id="osmImportForm" class="stack-form">
+                        <label>College / University Name
+                            <input type="text" id="osmCollegeQuery" placeholder="e.g., RV College of Engineering, Bengaluru">
+                        </label>
+                        <div class="inline-coords">
+                            <label>Or Center Lat <input type="number" step="any" id="osmLat" placeholder="Optional"></label>
+                            <label>Center Lng <input type="number" step="any" id="osmLng" placeholder="Optional"></label>
+                            <label>Radius (m) <input type="number" id="osmRadius" value="350" min="150" max="900"></label>
+                        </div>
+                        <label class="inline-check">
+                            <input type="checkbox" id="osmReplaceCheck" checked>
+                            Replace demo campus data with imported campus
+                        </label>
+                        <button type="submit" class="btn btn-primary">Import College from OpenStreetMap</button>
+                    </form>
+                </div>
+
+                <div class="subcard">
+                    <h3>Add Campus Building / Junction</h3>
+                    <form id="addNodeForm" class="stack-form">
+                        <label>Location Name <input type="text" id="nodeNameInput" required placeholder="e.g., Mechanical Block"></label>
+                        <label>Category
+                            <select id="nodeCatSelect">
+                                <option value="ACADEMIC">Academic Block</option>
+                                <option value="GATE">Campus Gate</option>
+                                <option value="ADMIN">Admin Block</option>
+                                <option value="LIBRARY">Library</option>
+                                <option value="CANTEEN">Canteen</option>
+                                <option value="HOSTEL">Hostel</option>
+                                <option value="AUDITORIUM">Auditorium</option>
+                                <option value="MEDICAL">Medical Center</option>
+                                <option value="PARKING">Parking</option>
+                                <option value="SPORTS">Sports</option>
+                                <option value="JUNCTION">Path Junction</option>
+                            </select>
+                        </label>
+                        <div class="inline-coords">
+                            <label>Latitude <input type="number" step="any" id="nodeLatInput" required value="12.9729"></label>
+                            <label>Longitude <input type="number" step="any" id="nodeLngInput" required value="77.5953"></label>
+                        </div>
+                        <button type="submit" class="btn btn-outline">Add Node</button>
+                    </form>
+                </div>
+
+                <div class="subcard">
+                    <h3>Connect Two Nodes With a Path Segment</h3>
+                    <form id="addSegmentForm" class="stack-form">
+                        <label>Segment Name <input type="text" id="segNameInput" required placeholder="e.g., Library North Ramp"></label>
+                        <div class="inline-coords">
+                            <label>From Node <select id="segStartSelect"></select></label>
+                            <label>To Node <select id="segEndSelect"></select></label>
+                        </div>
+                        <div class="inline-coords">
+                            <label>Distance (m, 0=auto) <input type="number" step="any" id="segDistInput" value="0"></label>
+                            <label>Surface
+                                <select id="segSurfaceSelect">
+                                    <option value="SMOOTH">Smooth</option>
+                                    <option value="MODERATE">Moderate</option>
+                                    <option value="UNEVEN">Uneven</option>
+                                    <option value="POTHOLED">Potholed</option>
+                                    <option value="UNKNOWN">Unknown</option>
+                                </select>
+                            </label>
+                        </div>
+                        <div class="checkbox-group">
+                            <label><input type="checkbox" id="segStairsCheck"> Has Stairs</label>
+                            <label><input type="checkbox" id="segRampCheck"> Has Ramp</label>
+                            <label><input type="checkbox" id="segVerifiedCheck" checked> Mark Verified</label>
+                        </div>
+                        <button type="submit" class="btn btn-outline">Add Path Segment</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- TAB 4: EVALUATION DASHBOARD -->
+    <section id="eval-tab" class="tab-panel">
+        <div class="panel">
+            <div class="eval-header">
+                <h2>Prototype Evaluation &amp; Coverage Metrics</h2>
+                <button id="refreshEvalBtn" class="btn btn-sm btn-outline">Refresh Metrics</button>
+            </div>
+            <div id="evalStatsGrid" class="stats-grid"></div>
+            <div class="two-col" style="margin-top: 1rem;">
+                <div>
+                    <h3>Detected Feature Distribution</h3>
+                    <div id="featureDistBox" class="cards-list"></div>
+                </div>
+                <div>
+                    <h3>Recent Route Evaluations</h3>
+                    <div id="recentEvalTableBox"></div>
+                </div>
+            </div>
+        </div>
+    </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/js/app.js?v=8"></script>
+</body>
+</html>
